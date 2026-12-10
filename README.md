@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src=".github/assets/banner.png" alt="Instinct × OpenCode integration" width="100%">
+
 # Instinct OpenCode Gateway
 
 **Use the [@instinct_telegram_bot](https://t.me/instinct_telegram_bot) chatbot as an OpenAI-compatible model in [OpenCode](https://opencode.ai), with tool calling.**
