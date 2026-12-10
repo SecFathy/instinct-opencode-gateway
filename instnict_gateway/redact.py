@@ -61,8 +61,16 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
     (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "[REDACTED_SLACK_TOKEN]"),
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{30,}\b"), "[REDACTED_GOOGLE_KEY]"),
-    # dotenv-style lines: keep the key name, drop the value
-    (re.compile(r"^([A-Za-z_][A-Z0-9_]*)\s*=\s*\S.*$", re.MULTILINE), r"\1=[REDACTED]"),
+    # dotenv-style lines with a secret-looking name: keep the name, drop the value.
+    # Plain code assignments (x = 1, MAX_SIZE = 10) are left alone.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9_])((?:export\s+)?[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PWD|"
+            r"CREDENTIALS?|AUTH|HASH|DSN|DATABASE_URL)[A-Z0-9_]*)\s*=\s*\S.*$",
+            re.MULTILINE,
+        ),
+        r"\1=[REDACTED]",
+    ),
     # generic key/token/secret assignments in prose or JSON
     (
         re.compile(

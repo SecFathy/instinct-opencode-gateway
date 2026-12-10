@@ -30,6 +30,7 @@ def make_cfg(**overrides) -> Config:
         max_flood_wait_s=90,
         tools_mode="auto",
         tools_allowlist=("bash", "read"),
+        allowed_hosts=("testserver", "localhost", "127.0.0.1"),
     )
     base.update(overrides)
     return Config(**base)
@@ -103,6 +104,85 @@ class ModelsAndAuthTest(unittest.TestCase):
             self.assertEqual(ok.status_code, 200)
 
 
+class HardeningTest(unittest.TestCase):
+    def test_debug_endpoints_need_token(self) -> None:
+        cfg = make_cfg(token="secret")
+        with TestClient(create_app(cfg, FakeGateway())) as client:
+            self.assertEqual(client.get("/debug/chat").status_code, 401)
+            self.assertEqual(client.get("/debug/history").status_code, 401)
+            self.assertEqual(client.post("/debug/send", json={"text": "x"}).status_code, 401)
+            auth = {"authorization": "Bearer secret"}
+            self.assertEqual(client.get("/debug/history", headers=auth).status_code, 200)
+
+    def test_cross_site_text_plain_post_rejected(self) -> None:
+        # A web page can send this without a CORS preflight.
+        gateway = FakeGateway()
+        with TestClient(create_app(make_cfg(), gateway)) as client:
+            body = json.dumps({"messages": [{"role": "user", "content": "hi"}]})
+            for path in ("/v1/chat/completions", "/debug/send", "/admin/reset"):
+                response = client.post(path, content=body, headers={"content-type": "text/plain"})
+                self.assertEqual(response.status_code, 415, path)
+            self.assertEqual(gateway.prompts, [])
+            self.assertFalse(gateway.reset_called)
+
+    def test_rebound_host_rejected(self) -> None:
+        with TestClient(create_app(make_cfg(), FakeGateway())) as client:
+            evil = {"host": "evil.example:8788"}
+            self.assertEqual(client.get("/v1/models", headers=evil).status_code, 403)
+            self.assertEqual(client.get("/health", headers=evil).status_code, 403)
+            ok = client.get("/v1/models", headers={"host": "127.0.0.1:8788"})
+            self.assertEqual(ok.status_code, 200)
+
+    def test_wildcard_allows_any_host(self) -> None:
+        with TestClient(create_app(make_cfg(allowed_hosts=("*",)), FakeGateway())) as client:
+            response = client.get("/v1/models", headers={"host": "box.lan:8788"})
+            self.assertEqual(response.status_code, 200)
+
+    def test_bad_limit_does_not_crash(self) -> None:
+        with TestClient(create_app(make_cfg(), FakeGateway())) as client:
+            self.assertEqual(client.get("/debug/history?limit=abc").status_code, 200)
+            self.assertEqual(client.get("/debug/chat?limit=-5").status_code, 200)
+
+    def test_health_hides_session_path(self) -> None:
+        with TestClient(create_app(make_cfg(), FakeGateway())) as client:
+            self.assertNotIn("session", client.get("/health").json())
+
+    def test_prompt_redacted_before_telegram(self) -> None:
+        gateway = FakeGateway()
+        content = "my key is ghp_abcdefghijklmnopqrstuvwxyz0123456789 ok"
+        with TestClient(create_app(make_cfg(), gateway)) as client:
+            post(client, {"messages": [{"role": "user", "content": content}]})
+        self.assertNotIn("ghp_abcdefghijklmnop", gateway.prompts[0])
+
+    def test_tool_output_redacted_before_telegram(self) -> None:
+        gateway = FakeGateway(Reply("done", 1))
+        messages = [
+            {"role": "user", "content": "show env"},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}],
+            },
+            {"role": "tool", "tool_call_id": "c1", "content": "DB_PASSWORD=hunter2hunter2\nPORT=8788"},
+        ]
+        with TestClient(create_app(make_cfg(), gateway)) as client:
+            post(client, {"messages": messages, "tools": TOOLS})
+        self.assertNotIn("hunter2hunter2", gateway.prompts[0])
+        self.assertIn("PORT=8788", gateway.prompts[0])
+
+    def test_opencode_title_request_reworded_without_tools(self) -> None:
+        gateway = FakeGateway(Reply("Fix login bug", 1))
+        title = "Here is the first message of the conversation:\n\n<message>\nfix login\n</message>\n\nReply with only the title."
+        with TestClient(create_app(make_cfg(), gateway)) as client:
+            body = post(client, {"messages": [{"role": "user", "content": title}], "tools": TOOLS}).json()
+        self.assertEqual(gateway.prompts, ["Give me a 3-5 word title for this task: fix login"])
+        self.assertEqual(body["choices"][0]["message"]["content"], "Fix login bug")
+
+    def test_non_object_body(self) -> None:
+        with TestClient(create_app(make_cfg(), FakeGateway())) as client:
+            self.assertEqual(client.post("/v1/chat/completions", json=[1, 2]).status_code, 400)
+
+
 class ChatTest(unittest.TestCase):
     def test_plain_completion(self) -> None:
         gateway = FakeGateway()
@@ -138,7 +218,7 @@ class ChatTest(unittest.TestCase):
             health = client.get("/health").json()
             self.assertTrue(health["ok"])
             self.assertIn("requests", health)
-            self.assertTrue(client.post("/admin/reset").json()["reset"])
+            self.assertTrue(client.post("/admin/reset", json={}).json()["reset"])
             self.assertTrue(gateway.reset_called)
 
 

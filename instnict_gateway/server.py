@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ from telethon.errors import FloodWaitError
 
 from .assembler import Reply
 from .config import Config, load_config
+from .opencode import rewrite as rewrite_internal
 from .redact import redact
 from .telegram import TelegramGateway
 from .tools import (
@@ -52,15 +54,47 @@ def strip_injections(text: str) -> str:
     return cleaned or text.strip()
 
 
+def _error(message: str, kind: str, status: int) -> JSONResponse:
+    return JSONResponse({"error": {"message": message, "type": kind}}, status_code=status)
+
+
+def _host_allowed(request: Request, cfg: Config) -> bool:
+    """Reject DNS-rebinding: a page on evil.example resolving to 127.0.0.1."""
+    if "*" in cfg.allowed_hosts:
+        return True
+    host = request.headers.get("host", "")
+    if host.startswith("["):
+        name = host[: host.find("]") + 1]
+    else:
+        name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    return name.lower() in cfg.allowed_hosts
+
+
 def _auth_error(request: Request, cfg: Config) -> JSONResponse | None:
+    if not _host_allowed(request, cfg):
+        return _error("host not allowed", "invalid_request_error", 403)
     if not cfg.token:
         return None
     header = request.headers.get("authorization", "")
-    if header != f"Bearer {cfg.token}":
-        return JSONResponse(
-            {"error": {"message": "invalid api key", "type": "invalid_request_error"}}, status_code=401
-        )
+    if not hmac.compare_digest(header.encode(), f"Bearer {cfg.token}".encode()):
+        return _error("invalid api key", "invalid_request_error", 401)
     return None
+
+
+def _json_error(request: Request) -> JSONResponse | None:
+    """Browsers can POST text/plain cross-site without a preflight; JSON they cannot."""
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type != "application/json":
+        return _error("content-type must be application/json", "invalid_request_error", 415)
+    return None
+
+
+def _limit(request: Request, default: int = 10, maximum: int = 100) -> int:
+    try:
+        value = int(request.query_params.get("limit", default))
+    except ValueError:
+        value = default
+    return max(1, min(value, maximum))
 
 
 def _extract_text(content: Any) -> str:
@@ -103,6 +137,10 @@ def build_prompt(messages: list[dict[str, Any]], preamble: bool) -> str:
 
 
 def plan_prompt(messages: list[dict[str, Any]], cfg: Config, body: dict[str, Any]) -> PromptPlan:
+    internal = rewrite_internal(messages)
+    if internal is not None:
+        # OpenCode's own title/summary requests: plain wording, never tool mode.
+        return PromptPlan(internal[:MAX_PROMPT_CHARS], set(), False)
     user_text = build_prompt(messages, cfg.preamble)
     tools = body.get("tools") or []
     if cfg.tools_mode != "auto" or not tools or body.get("tool_choice") == "none":
@@ -164,29 +202,39 @@ def create_app(cfg: Config | None = None, gateway: TelegramGateway | None = None
         )
 
     async def debug_chat(request: Request) -> JSONResponse:
-        limit = int(request.query_params.get("limit", "10"))
+        denied = _auth_error(request, cfg)
+        if denied:
+            return denied
         try:
-            rows = await gateway.recent_messages(limit)
+            rows = await gateway.recent_messages(_limit(request))
         except Exception as exc:  # noqa: BLE001
-            return JSONResponse({"error": str(exc)}, status_code=502)
+            return JSONResponse({"error": redact(str(exc))}, status_code=502)
         return JSONResponse({"messages": rows})
 
     async def debug_send(request: Request) -> JSONResponse:
-        body = await request.json()
-        text = str(body.get("text", "")).strip()
+        denied = _auth_error(request, cfg) or _json_error(request)
+        if denied:
+            return denied
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "invalid JSON body"}, status_code=400)
+        text = str(body.get("text", "") if isinstance(body, dict) else "").strip()
         if not text:
             return JSONResponse({"error": "text required"}, status_code=400)
         if gateway.client is None or gateway.bot is None:
             return JSONResponse({"error": "not connected"}, status_code=503)
-        sent = await gateway.client.send_message(gateway.bot, text)
+        sent = await gateway.client.send_message(gateway.bot, redact(text))
         return JSONResponse({"id": sent.id})
 
     async def debug_history(request: Request) -> JSONResponse:
-        limit = int(request.query_params.get("limit", "10"))
-        return JSONResponse({"exchanges": gateway.history_payload(limit)})
+        denied = _auth_error(request, cfg)
+        if denied:
+            return denied
+        return JSONResponse({"exchanges": gateway.history_payload(_limit(request))})
 
     async def admin_reset(request: Request) -> JSONResponse:
-        denied = _auth_error(request, cfg)
+        denied = _auth_error(request, cfg) or _json_error(request)
         if denied:
             return denied
         try:
@@ -196,18 +244,19 @@ def create_app(cfg: Config | None = None, gateway: TelegramGateway | None = None
         return JSONResponse({"reset": sent, "command": cfg.reset_command})
 
     async def health(request: Request) -> JSONResponse:
+        if not _host_allowed(request, cfg):
+            return _error("host not allowed", "invalid_request_error", 403)
         return JSONResponse(
             {
                 "ok": gateway.ready,
                 "bot": cfg.bot,
                 "model": MODEL_ID,
-                "session": str(cfg.session),
                 **gateway.stats_payload(),
             }
         )
 
     async def chat_completions(request: Request) -> JSONResponse | StreamingResponse:
-        denied = _auth_error(request, cfg)
+        denied = _auth_error(request, cfg) or _json_error(request)
         if denied:
             return denied
         try:
@@ -218,6 +267,8 @@ def create_app(cfg: Config | None = None, gateway: TelegramGateway | None = None
                 status_code=400,
             )
 
+        if not isinstance(body, dict):
+            return _error("body must be a JSON object", "invalid_request_error", 400)
         messages = body.get("messages") or []
         if not isinstance(messages, list) or not messages:
             return JSONResponse(
@@ -237,7 +288,8 @@ def create_app(cfg: Config | None = None, gateway: TelegramGateway | None = None
             return JSONResponse(
                 {"error": {"message": str(exc), "type": "invalid_request_error"}}, status_code=400
             )
-        prompt = plan.text
+        # Everything below leaves the machine for a third-party bot.
+        prompt = redact(plan.text)
 
         model = body.get("model") or MODEL_ID
         completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
