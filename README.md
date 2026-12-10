@@ -33,8 +33,9 @@ prompt as a normal chat message, waits for the bot's answer, and returns it from
 shell tool.
 
 > [!WARNING]
-> Not affiliated with Instinct or Telegram. Automating a user account is a gray
-> area under Telegram's terms: use a **spare account**.
+> Not affiliated with Instinct or Telegram. This project is a concept only and
+> unofficial: using it is entirely your personal responsibility. Automating a
+> user account is a gray area under Telegram's terms, so use a **spare account**.
 
 ## Highlights
 
