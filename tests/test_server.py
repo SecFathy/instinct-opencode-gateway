@@ -178,6 +178,26 @@ class HardeningTest(unittest.TestCase):
         self.assertEqual(gateway.prompts, ["Give me a 3-5 word title for this task: fix login"])
         self.assertEqual(body["choices"][0]["message"]["content"], "Fix login bug")
 
+    def test_compaction_summary_built_locally(self) -> None:
+        gateway = FakeGateway(Reply("bot text that ignores the template", 1))
+        summary = (
+            "Summarize only what the user and the assistant said and did.\n"
+            "You MUST use this format for your response.\n<template>\n## Objective\n</template>"
+        )
+        messages = [
+            {"role": "user", "content": "count lines in a.txt"},
+            {"role": "assistant", "content": "1 line."},
+            {"role": "user", "content": summary},
+        ]
+        with TestClient(create_app(make_cfg(), gateway)) as client:
+            body = post(client, {"messages": messages, "tools": TOOLS}).json()
+        self.assertEqual(gateway.prompts, [])  # no Telegram round trip
+        content = body["choices"][0]["message"]["content"]
+        self.assertIn("## Objective", content)
+        self.assertIn("## Important Context", content)
+        self.assertIn("count lines in a.txt", content)
+        self.assertEqual(body["choices"][0]["finish_reason"], "stop")
+
     def test_non_object_body(self) -> None:
         with TestClient(create_app(make_cfg(), FakeGateway())) as client:
             self.assertEqual(client.post("/v1/chat/completions", json=[1, 2]).status_code, 400)

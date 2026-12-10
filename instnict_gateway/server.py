@@ -20,7 +20,7 @@ from telethon.errors import FloodWaitError
 
 from .assembler import Reply
 from .config import Config, load_config
-from .opencode import rewrite as rewrite_internal
+from .opencode import compaction_summary, rewrite as rewrite_internal
 from .redact import redact
 from .telegram import TelegramGateway
 from .tools import (
@@ -282,8 +282,15 @@ def create_app(cfg: Config | None = None, gateway: TelegramGateway | None = None
                 )
         except Exception:  # noqa: BLE001
             pass
+        # Compaction summaries must follow OpenCode's exact template, which a bot
+        # reply cannot be trusted to match, so they are built from the transcript
+        # here and never sent to Telegram.
+        summary = compaction_summary(messages)
         try:
-            plan = plan_prompt(messages, cfg, body)
+            if summary is not None:
+                plan = PromptPlan(summary, set(), False)
+            else:
+                plan = plan_prompt(messages, cfg, body)
         except ValueError as exc:
             return JSONResponse(
                 {"error": {"message": str(exc), "type": "invalid_request_error"}}, status_code=400
@@ -295,31 +302,40 @@ def create_app(cfg: Config | None = None, gateway: TelegramGateway | None = None
         completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
         created = int(time.time())
 
-        try:
-            reply: Reply = await gateway.send_and_wait(prompt)
-        except FloodWaitError as exc:
-            wait = int(getattr(exc, "seconds", 0) or 0)
-            log.warning("telegram flood wait %ss", wait)
-            return JSONResponse(
-                {
-                    "error": {
-                        "message": f"telegram rate limit: retry in {wait}s",
-                        "type": "rate_limit_error",
-                    }
-                },
-                status_code=429,
-                headers={"Retry-After": str(max(wait, 1))},
-            )
-        except asyncio.TimeoutError:
-            return JSONResponse(
-                {"error": {"message": "bot reply timed out", "type": "timeout_error"}}, status_code=504
-            )
-        except Exception as exc:  # noqa: BLE001
-            log.exception("telegram exchange failed")
-            return JSONResponse(
-                {"error": {"message": f"telegram error: {redact(str(exc))}", "type": "upstream_error"}},
-                status_code=502,
-            )
+        if summary is not None:
+            reply = Reply(summary, 1)
+        else:
+            try:
+                reply = await gateway.send_and_wait(prompt)
+            except FloodWaitError as exc:
+                wait = int(getattr(exc, "seconds", 0) or 0)
+                log.warning("telegram flood wait %ss", wait)
+                return JSONResponse(
+                    {
+                        "error": {
+                            "message": f"telegram rate limit: retry in {wait}s",
+                            "type": "rate_limit_error",
+                        }
+                    },
+                    status_code=429,
+                    headers={"Retry-After": str(max(wait, 1))},
+                )
+            except asyncio.TimeoutError:
+                return JSONResponse(
+                    {"error": {"message": "bot reply timed out", "type": "timeout_error"}},
+                    status_code=504,
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.exception("telegram exchange failed")
+                return JSONResponse(
+                    {
+                        "error": {
+                            "message": f"telegram error: {redact(str(exc))}",
+                            "type": "upstream_error",
+                        }
+                    },
+                    status_code=502,
+                )
 
         raw_text = redact(reply.text or "")
         content: str | None = raw_text
