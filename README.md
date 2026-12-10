@@ -33,9 +33,15 @@ prompt as a normal chat message, waits for the bot's answer, and returns it from
 shell tool.
 
 > [!WARNING]
-> Not affiliated with Instinct or Telegram. This project is a concept only and
-> unofficial: using it is entirely your personal responsibility. Automating a
-> user account is a gray area under Telegram's terms, so use a **spare account**.
+> **Using this project may result in your Telegram and/or Instinct accounts
+> being banned.**
+>
+> This project is a proof of concept demonstrating how a wrapper can be built
+> around virtually anything and connected to AI.
+>
+> You use this project entirely at your own risk. As the developer, I accept no
+> legal or social responsibility for its use, misuse, or any resulting
+> consequences.
 
 ## Highlights
 
