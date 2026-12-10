@@ -4,6 +4,8 @@
 
 # Instinct OpenCode Gateway
 
+**English** · [العربية (مصري)](README.ar-EG.md)
+
 **Use the [@instinct_telegram_bot](https://t.me/instinct_telegram_bot) chatbot as an OpenAI-compatible model in [OpenCode](https://opencode.ai), with tool calling.**
 
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-3776AB?logo=python&logoColor=white)](pyproject.toml)
@@ -14,6 +16,7 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#install)
 
 [Quick start](#quick-start) ·
+[Beginner guide](#beginner-guide-step-by-step) ·
 [How it works](#how-it-works) ·
 [Tool calling](#tool-calling) ·
 [Configuration](#configuration) ·
@@ -64,6 +67,182 @@ Telegram sends you, and starts the gateway on `http://127.0.0.1:8788/v1`. Then
 > [!TIP]
 > Get `api_id` and `api_hash` at <https://my.telegram.org> → **API development
 > tools** while logged in with the spare account.
+
+## Beginner guide (step by step)
+
+New to the terminal? Follow these steps in order. It takes about 20 minutes, and
+you only do it once. You will copy and paste a few commands; you don't need to
+understand them.
+
+### What you need
+
+- A Mac, Windows or Linux computer with an internet connection.
+- A **spare Telegram account**: a second phone number you can receive Telegram
+  messages on. Don't use your main account.
+- About 5 GB of free disk space for Docker.
+
+### Step 1: Prepare the Telegram account
+
+1. Log in to the spare account in the Telegram app on your phone or computer.
+2. Open <https://t.me/instinct_telegram_bot>, press **Start**, and send it
+   `hello`. Wait for a reply. This makes sure the bot answers this account.
+
+### Step 2: Get your Telegram API keys
+
+These let the gateway log in as your spare account.
+
+1. Go to <https://my.telegram.org> and enter the spare account's phone number,
+   with the country code (for example `+201234567890`).
+2. Telegram sends a code **inside the Telegram app** (not by SMS). Type it in.
+3. Click **API development tools**.
+4. Fill in the form: any **App title** (for example `My Gateway`), any
+   **Short name** (for example `mygateway`), and choose **Desktop** as the
+   platform. Click **Create application**.
+5. Keep this page open. You'll need the **App api_id** (a number) and the
+   **App api_hash** (a long string of letters and numbers) in Step 5.
+
+> [!WARNING]
+> Treat the `api_hash` like a password. Never share it or post it online.
+
+### Step 3: Install Docker Desktop
+
+Docker runs the gateway in the background for you.
+
+1. Download Docker Desktop from <https://www.docker.com/products/docker-desktop/>
+   and install it like any other app.
+2. Open Docker Desktop and wait until it says **Engine running** (bottom left).
+   On Windows it may ask to install WSL or restart the computer: say yes.
+
+### Step 4: Download this project
+
+1. At the top of this page on GitHub, click the green **Code** button, then
+   **Download ZIP**.
+2. Unzip it into a folder you can find again, for example **Documents**. You
+   now have a folder named `instinct-opencode-gateway-main`.
+
+### Step 5: Run the installer
+
+1. Open a terminal **in that folder**:
+   - **Mac**: open the **Terminal** app, type `cd ` (with a space), drag the
+     folder into the Terminal window, and press **Enter**.
+   - **Windows**: open the folder, right-click an empty area, and choose
+     **Open in Terminal**.
+2. Paste the command for your computer and press **Enter**:
+
+   | Computer | Command |
+   |---|---|
+   | Mac / Linux | `bash install.sh` |
+   | Windows | `powershell -ExecutionPolicy Bypass -File .\install.ps1` |
+
+3. Answer the questions it asks:
+
+   | It asks | You type |
+   |---|---|
+   | `API ID` | the **api_id** number from Step 2 |
+   | `API HASH` | the **api_hash** from Step 2 |
+   | `Phone` | the spare account's number, with `+` and country code |
+   | `Bot username` | just press **Enter** |
+
+4. Wait while it builds. The first time takes a few minutes.
+5. When it says **Enter the Telegram login code**, open the Telegram app: a
+   message from **Telegram** contains a 5-digit code. Type it and press
+   **Enter**. If the account has a two-step verification password, it asks for
+   that next.
+6. You're done with this step when you see **✔ Gateway is live**.
+
+### Step 6: Install OpenCode
+
+OpenCode is the coding assistant that will use the bot. In the same terminal:
+
+| Computer | Command |
+|---|---|
+| Mac / Linux | `curl -fsSL https://opencode.ai/v2/install \| bash` |
+| Windows | install Node.js LTS from <https://nodejs.org>, then `npm i -g @opencode/cli@latest` |
+
+Close the terminal and open a new one afterwards so the `opencode` command is
+found.
+
+### Step 7: Connect OpenCode to the gateway
+
+1. Open OpenCode's settings file in a text editor:
+   - **Mac**: in the terminal, run
+     `mkdir -p ~/.config/opencode && touch ~/.config/opencode/opencode.json && open -e ~/.config/opencode/opencode.json`
+   - **Windows**: in the terminal, run
+     `mkdir $HOME\.config\opencode -Force; notepad $HOME\.config\opencode\opencode.json`
+     and click **Yes** if Notepad offers to create the file.
+2. If the file is **empty**, paste this in, then save and close it:
+
+   ```json
+   {
+     "$schema": "https://opencode.ai/config.json",
+     "model": "instnict/instnict",
+     "provider": {
+       "instnict": {
+         "npm": "@ai-sdk/openai-compatible",
+         "name": "Instinct (Telegram)",
+         "options": {
+           "baseURL": "http://127.0.0.1:8788/v1",
+           "apiKey": "local",
+           "timeout": 190000
+         },
+         "models": {
+           "instnict": {
+             "name": "Instinct",
+             "limit": { "context": 200000, "output": 8192 },
+             "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
+           }
+         }
+       }
+     },
+     "permissions": [{ "action": "shell", "resource": "*", "effect": "ask" }]
+   }
+   ```
+
+   If the file **already has content**, ask someone who knows JSON to add the
+   `"instnict": { … }` part inside the existing `"provider"` section and the
+   `"permissions"` line. Pasting the whole block into an existing file breaks it.
+
+   The `"model"` line makes Instinct the default, and `"permissions"` makes
+   OpenCode ask you before running any command.
+
+### Step 8: Try it
+
+1. Make an empty practice folder and open a terminal in it (as in Step 5).
+2. Type `opencode` and press **Enter**. OpenCode opens in the terminal, using
+   Instinct.
+3. Type `Create a file hello.txt that says hi` and press **Enter**.
+4. OpenCode shows the command the bot wants to run (for example
+   `echo 'hi' > hello.txt`) and **asks you first**. Approve it, and `hello.txt`
+   appears in the folder. Each step takes about 5 seconds.
+
+> [!CAUTION]
+> The bot decides which commands run on your computer. Read each command before
+> you approve it, and only use OpenCode in folders that hold nothing private.
+
+### Everyday use
+
+- **Docker Desktop must be running.** The gateway then starts by itself, even
+  after a restart.
+- To stop or start the gateway, open a terminal in the project folder:
+
+  | | Mac / Linux | Windows |
+  |---|---|---|
+  | Stop | `bash docker.sh down` | `.\docker.ps1 down` |
+  | Start | `bash docker.sh up` | `.\docker.ps1 up` |
+  | Check it's working | `bash docker.sh test` | `.\docker.ps1 test` |
+
+### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `permission denied` when running a `.sh` file | Put `bash ` in front, for example `bash install.sh`. |
+| `Docker daemon is not running` | Open Docker Desktop and wait for **Engine running**, then run the installer again. |
+| `command not found: opencode` | Close the terminal, open a new one, and try again. |
+| The login code is rejected | Codes expire quickly. Run the installer again to get a new one. |
+| OpenCode waits and then shows an error | The bot went quiet. Send it a short message from the Telegram app, wait for its reply, then try again. |
+| OpenCode can't connect | Run `bash docker.sh status` (Windows: `.\docker.ps1 status`). If it fails, run `bash docker.sh up`. |
+
+More fixes are in [Troubleshooting](#troubleshooting).
 
 ## How it works
 
