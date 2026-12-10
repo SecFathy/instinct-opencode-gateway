@@ -79,7 +79,7 @@ MIN_SEND_GAP_MS=1200
 DEDUPE_S=60
 MAX_FLOOD_WAIT_S=90
 TOOLS_MODE=auto
-TOOLS_ALLOWLIST=bash,read,write,edit,glob,grep,list
+TOOLS_ALLOWLIST=bash,shell,read,write,edit,glob,grep,list
 CAPTURE_REQUESTS=0
 "@ -replace "`r`n", "`n"
     [IO.File]::WriteAllText((Join-Path $PWD ".env"), $content + "`n", (New-Object Text.UTF8Encoding($false)))
