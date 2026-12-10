@@ -48,9 +48,9 @@ shell tool.
 - **Drop-in OpenAI API**: `GET /v1/models` and `POST /v1/chat/completions` (JSON and SSE).
 - **Tool calling that the bot accepts**: a conversational command protocol, sent to
   OpenCode's `shell` tool (or `bash` on older versions).
-- **OpenCode-aware**: session-title and compaction-summary requests are reworded
-  so the bot answers them, using your actual session rather than the shared
-  Telegram thread.
+- **OpenCode-aware**: session-title requests are reworded so the bot answers them,
+  and compaction summaries are built from the actual session transcript, so they
+  always match OpenCode's required template.
 - **Reliable replies**: multi-message and edited replies, typing-aware completion,
   dedupe, send pacing and Telegram flood-wait backoff.
 - **Safe by default**: listens on loopback only, rejects cross-site and DNS-rebinding
@@ -261,7 +261,7 @@ sequenceDiagram
     participant B as @instinct_telegram_bot
 
     O->>G: POST /v1/chat/completions (+ tools)
-    G->>G: strip agent preambles, reword title/summary,<br/>wrap in command protocol, redact secrets
+    G->>G: strip agent preambles, reword title, build summary locally,<br/>wrap in command protocol, redact secrets
     G->>T: send message (one at a time, paced)
     T->>B: chat message
     B-->>T: messages, edits, typing
@@ -327,7 +327,8 @@ These results come from live probes against the bot (Dec 2026, OpenCode 2.4.6):
 | Conversational `{"command": …}` protocol (used by the gateway) | ✅ 9/9 tasks: list, grep, write, git, rm, pip, curl, ports, final answer |
 | Long tool output (up to ~3,100 chars), dotfile names, `KEY=` lines, Arabic | ✅ answered |
 | Same prompt twice, 3 s apart | ✅ answered both |
-| OpenCode title / summary, **reworded by the gateway** | ✅ answered (5–7 s) |
+| OpenCode title, **reworded by the gateway** | ✅ answered (5–7 s) |
+| OpenCode compaction summary, **built by the gateway** | ✅ instant, always matches the template |
 | End-to-end OpenCode task (write a file, then count the files) | ✅ `echo … > notes.md` → `ls -1` → correct answer |
 | `[tool protocol]` headers, tool catalogs, `{"tool": …}` schemas | ❌ ignored or refused: *"I don't put tool commands in chat as text"* |
 | OpenCode's raw `You MUST summarize … <template>` / `Reply with only the title` | ❌ ignored, which is why the gateway rewords them |
@@ -426,9 +427,9 @@ opencode                    # or pick "instnict" in the model picker
 ```
 
 > [!NOTE]
-> You no longer need `agent.title` / `agent.summary` overrides: the gateway
-> rewords OpenCode's title and compaction requests itself. Keep the overrides if
-> you'd rather spend no bot messages on them.
+> You no longer need `agent.title` / `agent.summary` overrides for the gateway to
+> work: it rewords title requests and builds compaction summaries itself. Keep the
+> overrides if you'd rather use another model for them.
 
 ## API
 
@@ -553,7 +554,7 @@ instnict_gateway/
 ├── telegram.py    Telethon session, pacing, dedupe, flood waits, history
 ├── assembler.py   multi-message reply assembly
 ├── tools.py       command protocol, reply parsing, tool mapping
-├── opencode.py    rewording of OpenCode title/summary requests
+├── opencode.py    OpenCode title rewording and local compaction summaries
 ├── redact.py      credential redaction
 ├── login.py       OTP / 2FA login
 └── config.py      environment config
