@@ -29,6 +29,7 @@ class Config:
     tools_mode: str
     tools_allowlist: tuple[str, ...]
     host: str = "127.0.0.1"
+    allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
 
 
 def load_config() -> Config:
@@ -41,7 +42,7 @@ def load_config() -> Config:
         api_id=int(api_id),
         api_hash=api_hash,
         phone=os.getenv("TG_PHONE", "").strip(),
-        bot=os.getenv("TG_BOT", "@instnict").strip(),
+        bot=os.getenv("TG_BOT", "@instinct_telegram_bot").strip(),
         session=Path(os.getenv("TG_SESSION", str(BASE_DIR / "instnict.session"))).expanduser(),
         port=int(os.getenv("PORT", "8788")),
         idle_ms=int(os.getenv("IDLE_MS", "900")),
@@ -61,4 +62,9 @@ def load_config() -> Config:
             if name.strip()
         ),
         host=os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1",
+        allowed_hosts=tuple(
+            name.strip().lower()
+            for name in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
+            if name.strip()
+        ),
     )

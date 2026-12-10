@@ -46,7 +46,7 @@ async def main() -> None:
     else:
         print(f"Requesting login code for {cfg.phone} ...", flush=True)
         sent = await client.send_code_request(cfg.phone)
-        print(f"code_sent phone_code_hash={sent.phone_code_hash}", flush=True)
+        print("code_sent", flush=True)
 
         code = await read_secret(otp_file, "Enter the Telegram login code: ")
         try:

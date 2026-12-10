@@ -45,7 +45,28 @@ class FakeExchangeGateway(TelegramGateway):
         return Reply(text=f"reply-{self.calls}", messages=1, last_message_id=self.calls)
 
 
+class TimingOutGateway(TelegramGateway):
+    def __init__(self, cfg: Config) -> None:
+        super().__init__(cfg)
+        self.ready = True
+        self.calls = 0
+
+    async def _exchange(self, text: str) -> Reply:
+        self.calls += 1
+        if self.calls == 1:
+            return Reply(text="", messages=0, timed_out=True)
+        return Reply(text="late answer", messages=1, last_message_id=2)
+
+
 class DedupeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_timeout_is_not_cached(self) -> None:
+        gateway = TimingOutGateway(make_cfg())
+        first = await gateway.send_and_wait("hello")
+        second = await gateway.send_and_wait("hello")
+        self.assertTrue(first.timed_out)
+        self.assertEqual(second.text, "late answer")
+        self.assertEqual(gateway.calls, 2)
+
     async def test_same_prompt_is_sent_once(self) -> None:
         gateway = FakeExchangeGateway(make_cfg())
         first = await gateway.send_and_wait("hello")

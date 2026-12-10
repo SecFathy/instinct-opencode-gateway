@@ -33,6 +33,18 @@ class RedactTest(unittest.TestCase):
         text = 'def hello():\n    print("hello")\n'
         self.assertEqual(redact(text), text)
 
+    def test_code_assignments_untouched(self) -> None:
+        # Regression: replies with code used to come back as "x=[REDACTED]".
+        code = "x = compute()\nMAX_SIZE = 10\nname=value\nPORT=8788\n"
+        self.assertEqual(redact(code), code)
+
+    def test_secret_named_dotenv_lines(self) -> None:
+        out = redact("DB_PASSWORD=hunter2\nexport GITLAB_TOKEN=abc\nTG_API_HASH=0123abcd\nDEBUG=1")
+        self.assertNotIn("hunter2", out)
+        self.assertNotIn("=abc", out)
+        self.assertNotIn("0123abcd", out)
+        self.assertIn("DEBUG=1", out)
+
     def test_env_secret_redacted(self) -> None:
         os.environ["DEMO_API_KEY"] = "Zx9Qw8Er7Ty6Ui5Op4"
         _env_secrets.cache_clear()

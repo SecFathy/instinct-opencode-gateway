@@ -106,7 +106,10 @@ class TelegramGateway:
         self.stats["requests"] += 1
         try:
             reply = await self._exchange(text)
-            self._dedupe[key] = (time.time() + self.cfg.dedupe_s, reply)
+            # Cache only real answers: a retry after a timeout must reach the bot.
+            if not reply.timed_out and reply.text.strip():
+                self._dedupe[key] = (time.time() + self.cfg.dedupe_s, reply)
+            self._prune_dedupe()
             slot["reply"] = reply
             return reply
         except Exception as exc:  # noqa: BLE001 - recorded then re-raised
@@ -191,6 +194,11 @@ class TelegramGateway:
             await self.client.send_message(self.bot, self.cfg.reset_command)
         log.info("sent reset command %r", self.cfg.reset_command)
         return True
+
+    def _prune_dedupe(self) -> None:
+        now = time.time()
+        for key in [k for k, (expires, _) in self._dedupe.items() if expires <= now]:
+            del self._dedupe[key]
 
     def stats_payload(self) -> dict[str, Any]:
         return {
